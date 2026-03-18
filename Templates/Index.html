@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WLAN File Transfer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='CSS/Style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js"></script>
+</head>
+<body>
+    <h2 class="PHONE_HEADING">Phone Interface</h2>
+    
+    <div class="MAIN_CARD">
+        <h3 class="CARD_TITLE">Share File</h3>
+        <input type="file" id="USER_FILE_INPUT" class="FILE_INPUT_FIELD">
+        <button class="ACTION_BTN BTN_PRIMARY" onclick="INITIATE_UPLOAD()">Share</button>
+        <div id="UPLOAD_STATUS_TEXT" class="STATUS_TEXT">Status: Ready</div>
+    </div>
+
+    <div id="MAIN_MODAL_OVERLAY" class="MODAL_OVERLAY">
+        <div class="MODAL_CONTENT_BOX">
+            <h3 class="CARD_TITLE">File Offer</h3>
+            <p class="OFFER_SUBTEXT">Incoming transfer request</p>
+            <p><b id="OFFER_FILE_NAME" class="FILE_HIGHLIGHT">file_name.ext</b></p>
+            <div class="MODAL_ACTIONS">
+                <button class="ACTION_BTN BTN_DECLINE" onclick="DECLINE_FILE_OFFER()">Decline</button>
+                <button class="ACTION_BTN BTN_ACCEPT" onclick="ACCEPT_FILE_OFFER()">Accept</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='JS/Script.js') }}"></script>
+</body>
+</html>
