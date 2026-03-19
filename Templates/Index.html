@@ -13,7 +13,7 @@
     <div class="MAIN_CARD">
         <h3 class="CARD_TITLE">Share File</h3>
         <input type="file" id="USER_FILE_INPUT" class="FILE_INPUT_FIELD">
-        <button class="ACTION_BTN BTN_PRIMARY" onclick="INITIATE_UPLOAD()">Share</button>
+        <button class="ACTION_BTN BTN_PRIMARY" onclick="PUSH()">Share</button>
         <div id="UPLOAD_STATUS_TEXT" class="STATUS_TEXT">Status: Ready</div>
     </div>
 
@@ -23,9 +23,17 @@
             <p class="OFFER_SUBTEXT">Incoming transfer request</p>
             <p><b id="OFFER_FILE_NAME" class="FILE_HIGHLIGHT">file_name.ext</b></p>
             <div class="MODAL_ACTIONS">
-                <button class="ACTION_BTN BTN_DECLINE" onclick="DECLINE_FILE_OFFER()">Decline</button>
-                <button class="ACTION_BTN BTN_ACCEPT" onclick="ACCEPT_FILE_OFFER()">Accept</button>
+                <button class="ACTION_BTN BTN_DECLINE" onclick="DECLINE()">Decline</button>
+                <button class="ACTION_BTN BTN_ACCEPT" onclick="ACCEPT()">Accept</button>
             </div>
+        </div>
+    </div>
+
+    <div id="DISCONNECT_SCREEN" class="MODAL_OVERLAY">
+        <div class="DISCONNECT_CARD">
+            <h2 class="DISCONNECT_TITLE">Disconnected ❌</h2>
+            <p class="DISCONNECT_TEXT">The host has closed your connection to the server.</p>
+            <button onclick="location.reload()" class="ACTION_BTN BTN_PRIMARY">Try Reconnecting</button>
         </div>
     </div>
 

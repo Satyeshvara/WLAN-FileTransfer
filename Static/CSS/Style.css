@@ -15,3 +15,8 @@ body { font-family: 'Roboto', 'Helvetica', sans-serif; background: #f8f9fa; marg
 .MODAL_ACTIONS { margin-top: 24px; }
 .OFFER_SUBTEXT { color: #5f6368; font-size: 14px; }
 .FILE_HIGHLIGHT { color: #1a73e8; word-break: break-all; font-weight: 500;}
+
+/* Disconnect Screen Overlay */
+.DISCONNECT_CARD { background: #ffffff; padding: 40px; border-radius: 8px; text-align: center; max-width: 400px; width: 90%; }
+.DISCONNECT_TITLE { color: #d13438; margin-bottom: 12px; font-size: 22px; }
+.DISCONNECT_TEXT { color: #5f6368; margin-bottom: 24px; line-height: 1.5; }

@@ -11,68 +11,133 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 TEMPLATE_DIR = os.path.join(BASE_DIR, 'Templates')
 STATIC_DIR = os.path.join(BASE_DIR, 'Static')
 
-FLASK_APP = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
-SOCKET_SERVER = SocketIO(FLASK_APP, cors_allowed_origins="*", async_mode="threading")
+API = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
+SOCKETS = SocketIO(API, cors_allowed_origins="*", async_mode="threading")
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
 
-@FLASK_APP.route('/')
+@API.route('/')
 def ROUTE_INDEX():
     return render_template('Index.html')
 
-@FLASK_APP.route('/ask_upload', methods=['POST'])
-def ROUTE_ASK_UPLOAD():
-    REQUEST_DATA = request.json
-    Configuration.UPLOAD_EVENT.clear()
+@API.route('/ask_upload', methods=['POST'])
+def REQUEST():
+    PAYLOAD = request.json
+    CLIENT_IP = request.remote_addr
     
-    Configuration.GUI_QUEUE.put(('ASK_UPLOAD', REQUEST_DATA['FILE_NAME'], REQUEST_DATA['FILE_SIZE']))
-    Configuration.UPLOAD_EVENT.wait() 
+    # ID Mismatch Fix: secure_filename apply kiya gaya hai
+    SAFE_FILENAME = secure_filename(PAYLOAD['FILE_NAME'])
+    TRANSFER_ID = f"{CLIENT_IP}_{SAFE_FILENAME}"
     
-    return jsonify({"STATUS": "ACCEPTED" if Configuration.UPLOAD_DECISION else "REJECTED"})
+    Configuration.TRIGGER.clear()
+    
+    Configuration.TASKS.put(('ASK_UPLOAD', SAFE_FILENAME, PAYLOAD['FILE_SIZE'], CLIENT_IP, TRANSFER_ID))
+    Configuration.TRIGGER.wait() 
+    
+    return jsonify({"STATUS": "ACCEPTED" if Configuration.CONSENT else "REJECTED"})
 
-@FLASK_APP.route('/upload', methods=['POST'])
+@API.route('/upload', methods=['POST'])
 def ROUTE_UPLOAD():
-    UPLOADED_FILE = request.files.get('UPLOAD_FILE')
+    CLIENT_IP = request.remote_addr
+    UPLOADS = request.files.get('UPLOAD_FILE')
     
-    if UPLOADED_FILE:
-        SAFE_NAME = secure_filename(UPLOADED_FILE.filename)
-        TARGET_PATH = os.path.join(Configuration.SAVE_DIR, SAFE_NAME)
+    if UPLOADS:
+        FILENAME = secure_filename(UPLOADS.filename)
+        TRANSFER_ID = f"{CLIENT_IP}_{FILENAME}"
+        DESTINATION = os.path.join(Configuration.DOWNLOADS, FILENAME)
         
-        with open(TARGET_PATH, 'wb') as DISK_FILE:
+        UPLOADS.seek(0, os.SEEK_END)
+        TOTAL_BYTES = UPLOADS.tell()
+        UPLOADS.seek(0)
+        
+        TRANSFERRED_BYTES = 0
+        
+        with open(DESTINATION, 'wb') as OUTPUT:
             while True:
-                CHUNK_DATA = UPLOADED_FILE.stream.read(Configuration.OPTIMAL_CHUNK_SIZE)
-                if not CHUNK_DATA: break
-                DISK_FILE.write(CHUNK_DATA)
+                IS_CANCELLED = False
+                if hasattr(Configuration, 'CANCELLED_TRANSFERS'):
+                    IS_CANCELLED = TRANSFER_ID in Configuration.CANCELLED_TRANSFERS
+                elif getattr(Configuration, 'IS_CANCELLED', False):
+                    IS_CANCELLED = True
+
+                if IS_CANCELLED:
+                    OUTPUT.close()
+                    if os.path.exists(DESTINATION):
+                        os.remove(DESTINATION)
+                    SOCKETS.emit('FORCE_DISCONNECT')
+                    return "Cancelled by Host", 400
+
+                CHUNK = UPLOADS.stream.read(Configuration.BUFFER)
+                if not CHUNK: break
+                
+                OUTPUT.write(CHUNK)
+                TRANSFERRED_BYTES += len(CHUNK)
+                
+                Configuration.TASKS.put(('PROGRESS_BAR', TRANSFERRED_BYTES, TOTAL_BYTES, TRANSFER_ID))
         
         return "Transfer Success", 200
     
     return "Transfer Failed", 400
 
-def GENERATE_FILE_CHUNKS(FILE_PATH):
+def STREAM(FILE_PATH, FILENAME, CLIENT_IP, TRANSFER_ID):
+    TOTAL_BYTES = os.path.getsize(FILE_PATH)
+    TRANSFERRED_BYTES = 0
+    
+    Configuration.TASKS.put(('START_TRANSFER', FILENAME, TOTAL_BYTES, CLIENT_IP, TRANSFER_ID))
+    
     try:
-        with open(FILE_PATH, 'rb') as DISK_FILE:
+        with open(FILE_PATH, 'rb') as OUTPUT:
             while True:
-                CHUNK_DATA = DISK_FILE.read(Configuration.OPTIMAL_CHUNK_SIZE)
-                if not CHUNK_DATA: break
-                yield CHUNK_DATA
-    except GeneratorExit:
-        logging.warning(f"Transfer aborted by client for {os.path.basename(FILE_PATH)}")
+                IS_CANCELLED = False
+                if hasattr(Configuration, 'CANCELLED_TRANSFERS'):
+                    IS_CANCELLED = TRANSFER_ID in Configuration.CANCELLED_TRANSFERS
+                elif getattr(Configuration, 'IS_CANCELLED', False):
+                    IS_CANCELLED = True
 
-@FLASK_APP.route('/download_offer')
+                if IS_CANCELLED:
+                    SOCKETS.emit('FORCE_DISCONNECT')
+                    break 
+                
+                CHUNK = OUTPUT.read(Configuration.BUFFER)
+                if not CHUNK: break
+                
+                TRANSFERRED_BYTES += len(CHUNK)
+                Configuration.TASKS.put(('PROGRESS_BAR', TRANSFERRED_BYTES, TOTAL_BYTES, TRANSFER_ID))
+                yield CHUNK
+                
+    except GeneratorExit:
+        if TRANSFERRED_BYTES < TOTAL_BYTES:
+            logging.warning(f"Transfer aborted by client (Discarded/Disconnected) for {FILENAME}")
+            Configuration.TASKS.put(('TRANSFER_STOP', TRANSFER_ID))
+        else:
+            Configuration.TASKS.put(('PROGRESS_BAR', TOTAL_BYTES, TOTAL_BYTES, TRANSFER_ID))
+            
+    except Exception as e:
+        logging.error(f"Error during transfer: {e}")
+        Configuration.TASKS.put(('TRANSFER_STOP', TRANSFER_ID))
+
+@API.route('/download_offer')
 def ROUTE_DOWNLOAD_OFFER():
-    if Configuration.CURRENT_OFFER and os.path.exists(Configuration.CURRENT_OFFER['FILE_PATH']):
-        TARGET_PATH = Configuration.CURRENT_OFFER['FILE_PATH']
-        FILE_NAME = Configuration.CURRENT_OFFER['FILE_NAME']
+    CLIENT_IP = request.remote_addr
+    
+    if Configuration.ACTIVE_OFFER and os.path.exists(Configuration.ACTIVE_OFFER['FILE_PATH']):
+        DESTINATION = Configuration.ACTIVE_OFFER['FILE_PATH']
+        FILENAME = Configuration.ACTIVE_OFFER['FILE_NAME']
         
-        Configuration.CURRENT_OFFER = None
+        TRANSFER_ID = f"{CLIENT_IP}_{FILENAME}"
         
-        return Response(GENERATE_FILE_CHUNKS(TARGET_PATH), headers={
-            'Content-Disposition': f'attachment; filename="{FILE_NAME}"',
+        if hasattr(Configuration, 'CANCELLED_TRANSFERS') and TRANSFER_ID in Configuration.CANCELLED_TRANSFERS:
+            Configuration.CANCELLED_TRANSFERS.remove(TRANSFER_ID)
+        else:
+            Configuration.IS_CANCELLED = False 
+        
+        return Response(STREAM(DESTINATION, FILENAME, CLIENT_IP, TRANSFER_ID), headers={
+            'Content-Disposition': f'attachment; filename="{FILENAME}"',
             'Content-Type': 'application/octet-stream'
         })
         
     return "Not Found", 404
 
-@FLASK_APP.route('/cancel_offer', methods=['POST'])
+@API.route('/cancel_offer', methods=['POST'])
 def ROUTE_CANCEL_OFFER():
-    Configuration.CURRENT_OFFER = None
+    Configuration.ACTIVE_OFFER = None
     return "Declined", 200
